@@ -1,238 +1,231 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Research Contribution Tracker</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-body{font-family:Arial,sans-serif;background:#f3f5fa;margin:0;padding:20px;color:#20283a}
-main{max-width:720px;margin:auto}
-section{background:white;padding:20px;border-radius:12px;margin:15px 0;box-shadow:0 2px 9px #0001}
-h1{color:#263b70}
-input,textarea,button{box-sizing:border-box;width:100%;padding:12px;margin:7px 0;border:1px solid #ccd2df;border-radius:7px;font-size:16px}
-button{background:#294b91;color:white;border:0;font-weight:bold;cursor:pointer}
-button.secondary{background:#667085}
-button:disabled{opacity:.5}
-.small{font-size:13px;color:#667085}
-.item{border:1px solid #ddd;padding:12px;border-radius:8px;margin:10px 0}
-.status{font-weight:bold}
+body{font-family:Arial,sans-serif;background:#f3f5f9;margin:0;padding:20px;color:#222}
+.container{max-width:650px;margin:auto}
+.card{background:white;padding:20px;border-radius:12px;margin:15px 0;box-shadow:0 2px 8px #ddd}
+h1{font-size:24px}
+input,textarea,button{box-sizing:border-box;width:100%;padding:12px;margin:7px 0;border-radius:7px;border:1px solid #ccc;font-size:16px}
+button{background:#2457d6;color:white;border:0;font-weight:bold}
+button.secondary{background:#555}
+button.reject{background:#b83232}
+.task{border:1px solid #ddd;padding:12px;border-radius:8px;margin:10px 0}
+.small{color:#666;font-size:13px}
 .hidden{display:none}
 </style>
 </head>
 <body>
-<main>
+<div class="container">
 <h1>Research Contribution Tracker</h1>
-<p>Track research tasks, approvals, and contribution points.</p>
 
-<section id="connection">
-<h3>Connect to Supabase</h3>
-<p class="small">Enter your project details. Use only your Project URL and Publishable Key. Never enter a secret key.</p>
-<input id="projectUrl" value="https://vetxlbhwfufqpxstbhot.supabase.co" placeholder="Supabase Project URL">
-<input id="publishableKey" placeholder="Supabase Publishable Key">
-<button id="connectBtn">Connect website</button>
-<p id="connectionMessage" class="small"></p>
-</section>
+<div class="card" id="login">
+<p>Sign in using your Google account.</p>
+<button onclick="loginGoogle()">Sign in with Google</button>
+</div>
 
-<section id="auth" class="hidden">
-<h3>Email login</h3>
-<input id="fullName" placeholder="Full name (for new members)">
-<input id="email" type="email" placeholder="Email address">
-<input id="inviteCode" placeholder="Group invite code (new members)">
-<button id="sendCode">Send email code</button>
-<input id="otp" inputmode="numeric" placeholder="Enter 8-digit email code">
-<button id="verifyCode">Verify code and sign in</button>
-<p id="authMessage" class="small"></p>
-</section>
+<div class="card hidden" id="dashboard">
+<p id="userInfo"></p>
+<button class="secondary" onclick="logout()">Sign out</button>
 
-<section id="dashboard" class="hidden">
-<p id="welcome"></p>
-<button class="secondary" id="logout">Log out</button>
-<div id="memberArea">
-<h3>Submit a research task</h3>
-<textarea id="taskDescription" placeholder="Describe the task or contribution you completed"></textarea>
-<button id="submitTask">Submit for approval</button>
-<h3>My points</h3>
-<h2 id="myPoints">0</h2>
-<h3>My task history</h3>
+<div id="memberArea" class="hidden">
+<h2>Submit a Task</h2>
+<textarea id="description" placeholder="Describe your contribution..." rows="3"></textarea>
+<button onclick="submitTask()">Submit Task</button>
+<h2>My Contributions</h2>
+<h3 id="myPoints">My Points: 0</h3>
 <div id="myTasks"></div>
 </div>
+
 <div id="leaderArea" class="hidden">
-<h3>Leader dashboard</h3>
-<h3>Member rankings</h3>
-<div id="rankings"></div>
-<h3>Task submissions for review</h3>
-<div id="reviewTasks"></div>
+<h2>Leader Dashboard</h2>
+<p>Review member submissions and award points.</p>
+<div id="allTasks"></div>
 </div>
-<p id="dashboardMessage" class="small"></p>
-</section>
-</main>
+</div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
 
 <script>
-let db = null;
+// REPLACE THESE FOUR VALUES WITH YOUR FIREBASE CONFIG
+const firebaseConfig = {
+  apiKey: "AIzaSyD0KOeGhXp5RLSvWD23AJMQx0Ewgjm1w2I",
+  authDomain: "research-contribution-tracker.firebaseapp.com",
+  projectId: "research-contribution-tracker",
+  appId: "1:965395640351:web:96578d043d82e6bda7652a"
+};
+
+
+// REPLACE WITH THE GOOGLE EMAIL OF THE LEADER
+const LEADER_EMAIL = "christophercambal05@gmail.com";
+
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+const provider = new firebase.auth.GoogleAuthProvider();
+
 let currentUser = null;
-let currentProfile = null;
+let isLeader = false;
 
-const $ = id => document.getElementById(id);
-function message(id,text){$(id).textContent=text;}
+function loginGoogle(){
+  auth.signInWithRedirect(provider);
+}
 
-$("connectBtn").onclick = async () => {
-  const url=$("projectUrl").value.trim();
-  const key=$("publishableKey").value.trim();
-  if(!url || !key){message("connectionMessage","Please enter both Supabase details.");return;}
+function logout(){
+  auth.signOut();
+}
+
+auth.getRedirectResult().catch(error => alert(error.message));
+
+auth.onAuthStateChanged(async user => {
+  currentUser = user;
+
+  document.getElementById("login").classList.toggle("hidden",!!user);
+  document.getElementById("dashboard").classList.toggle("hidden",!user);
+
+  if(!user) return;
+
+  isLeader = user.email.toLowerCase() === LEADER_EMAIL.toLowerCase();
+
+  document.getElementById("userInfo").textContent =
+    "Signed in as: " + user.displayName;
+
+  document.getElementById("leaderArea").classList.toggle("hidden",!isLeader);
+  document.getElementById("memberArea").classList.toggle("hidden",isLeader);
+
+  if(isLeader) loadAllTasks();
+  else loadMyTasks();
+});
+
+async function submitTask(){
+  const description = document.getElementById("description").value.trim();
+
+  if(!description){
+    alert("Please describe your contribution.");
+    return;
+  }
+
   try{
-    db=supabase.createClient(url,key);
-    const {error}=await db.auth.getSession();
-    if(error) throw error;
-    $("connection").classList.add("hidden");
-    $("auth").classList.remove("hidden");
-    message("authMessage","Connected. You can now sign in with email.");
-  }catch(e){message("connectionMessage","Connection error: "+e.message);}
-};
+    await db.collection("tasks").add({
+      uid: currentUser.uid,
+      name: currentUser.displayName || "Member",
+      description: description,
+      status: "Pending",
+      points: 0,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
 
-$("sendCode").onclick = async () => {
-  const email=$("email").value.trim();
-  const fullName=$("fullName").value.trim();
-  const inviteCode=$("inviteCode").value.trim();
-  if(!email){message("authMessage","Enter your email address.");return;}
-  try{
-    const options={shouldCreateUser:true};
-    if(fullName) options.data={full_name:fullName,invite_code:inviteCode};
-    const {error}=await db.auth.signInWithOtp({email,options});
-    if(error) throw error;
-    message("authMessage","Email code sent. Check your inbox.");
-  }catch(e){message("authMessage",e.message);}
-};
-
-$("verifyCode").onclick = async () => {
-  const email=$("email").value.trim();
-  const token=$("otp").value.trim();
-  if(!email || !token){message("authMessage","Enter your email and code.");return;}
-  try{
-    const {data,error}=await db.auth.verifyOtp({email,token,type:"email"});
-    if(error) throw error;
-    currentUser=data.user;
-    await loadDashboard();
-  }catch(e){message("authMessage",e.message);}
-};
-
-async function loadDashboard(){
-  const {data:profile,error}=await db.from("profiles").select("*").eq("id",currentUser.id).single();
-  if(error){message("authMessage","Profile error: "+error.message);return;}
-  currentProfile=profile;
-  $("auth").classList.add("hidden");
-  $("dashboard").classList.remove("hidden");
-  $("welcome").textContent="Welcome, "+(profile.full_name||"Member")+" ("+profile.role+")";
-  if(profile.role==="leader"){
-    $("memberArea").classList.add("hidden");
-    $("leaderArea").classList.remove("hidden");
-    await loadLeader();
-  }else{
-    $("memberArea").classList.remove("hidden");
-    $("leaderArea").classList.add("hidden");
-    await loadMember();
+    document.getElementById("description").value = "";
+    alert("Task submitted!");
+    loadMyTasks();
+  }catch(error){
+    alert("Could not submit: " + error.message);
   }
 }
 
-async function loadMember(){
-  const {data:tasks,error}=await db.from("tasks").select("*").eq("user_id",currentUser.id).order("created_at",{ascending:false});
-  if(error){message("dashboardMessage",error.message);return;}
-  let total=0;
-  $("myTasks").innerHTML="";
-  (tasks||[]).forEach(t=>{
-    if(t.status==="approved") total+=Number(t.points||0);
-    const div=document.createElement("div");
-    div.className="item";
-    div.textContent=t.description+" — "+t.status+" — "+(t.status==="approved"?t.points+" points":"0 points");
-    $("myTasks").appendChild(div);
-  });
-  $("myPoints").textContent=total;
+async function loadMyTasks(){
+  const area = document.getElementById("myTasks");
+  area.innerHTML = "Loading...";
+
+  try{
+    const snapshot = await db.collection("tasks")
+      .where("uid","==",currentUser.uid).get();
+
+    let total = 0;
+    let html = "";
+
+    snapshot.forEach(doc => {
+      const task = doc.data();
+      if(task.status === "Approved") total += Number(task.points || 0);
+
+      html += `<div class="task">
+        <b>${escapeHTML(task.description)}</b>
+        <p>Status: ${escapeHTML(task.status)}</p>
+        <p>Points: ${Number(task.points || 0)}</p>
+      </div>`;
+    });
+
+    document.getElementById("myPoints").textContent = "My Points: " + total;
+    area.innerHTML = html || "No submissions yet.";
+  }catch(error){
+    area.textContent = "Error: " + error.message;
+  }
 }
 
-$("submitTask").onclick=async()=>{
-  const description=$("taskDescription").value.trim();
-  if(!description){message("dashboardMessage","Please describe your task.");return;}
-  const {error}=await db.from("tasks").insert({
-    user_id:currentUser.id,
-    description,
-    status:"pending",
-    points:0
-  });
-  if(error){message("dashboardMessage",error.message);return;}
-  $("taskDescription").value="";
-  message("dashboardMessage","Task submitted. Waiting for leader approval.");
-  await loadMember();
-};
+async function loadAllTasks(){
+  const area = document.getElementById("allTasks");
+  area.innerHTML = "Loading...";
 
-async function loadLeader(){
-  const [{data:profiles,error:pError},{data:tasks,error:tError}]=await Promise.all([
-    db.from("profiles").select("*"),
-    db.from("tasks").select("*").order("created_at",{ascending:false})
-  ]);
-  if(pError||tError){message("dashboardMessage",(pError||tError).message);return;}
-  const names={};
-  (profiles||[]).forEach(p=>names[p.id]=p.full_name||"Member");
-  const totals={};
-  (profiles||[]).forEach(p=>totals[p.id]=0);
-  (tasks||[]).forEach(t=>{
-    if(t.status==="approved") totals[t.user_id]=(totals[t.user_id]||0)+Number(t.points||0);
-  });
-  $("rankings").innerHTML="";
-  Object.entries(totals).sort((a,b)=>b[1]-a[1]).forEach(([id,points])=>{
-    const div=document.createElement("div");
-    div.className="item";
-    div.textContent=(names[id]||"Member")+" — "+points+" points";
-    $("rankings").appendChild(div);
-  });
-  $("reviewTasks").innerHTML="";
-  (tasks||[]).forEach(t=>{
-    const div=document.createElement("div");
-    div.className="item";
-    const desc=document.createElement("p");
-    desc.textContent=(names[t.user_id]||"Member")+": "+t.description+" | "+t.status;
-    div.appendChild(desc);
-    if(t.status==="pending"){
-      const points=document.createElement("input");
-      points.type="number";points.min="0";points.max="100";points.placeholder="Points to award";
-      const note=document.createElement("input");
-      note.placeholder="Leader note (optional)";
-      const approve=document.createElement("button");
-      approve.textContent="Approve";
-      approve.onclick=()=>review(t.id,"approved",Number(points.value),note.value);
-      const reject=document.createElement("button");
-      reject.textContent="Reject";
-      reject.className="secondary";
-      reject.onclick=()=>review(t.id,"rejected",0,note.value);
-      div.append(points,note,approve,reject);
+  try{
+    const snapshot = await db.collection("tasks").get();
+    let html = "";
+
+    snapshot.forEach(doc => {
+      const task = doc.data();
+      const id = doc.id;
+
+      html += `<div class="task">
+        <b>${escapeHTML(task.name || "Member")}</b>
+        <p>${escapeHTML(task.description)}</p>
+        <p>Status: ${escapeHTML(task.status)}</p>
+        <p>Points: ${Number(task.points || 0)}</p>`;
+
+      if(task.status === "Pending"){
+        html += `
+        <input type="number" id="points-${id}" min="0" max="100" value="10" placeholder="Points">
+        <button onclick="reviewTask('${id}','Approved')">Approve</button>
+        <button class="reject" onclick="reviewTask('${id}','Rejected')">Reject</button>`;
+      }
+
+      html += `</div>`;
+    });
+
+    area.innerHTML = html || "No submissions yet.";
+  }catch(error){
+    area.textContent = "Error: " + error.message;
+  }
+}
+
+async function reviewTask(id,status){
+  if(!isLeader){
+    alert("Only the leader can review tasks.");
+    return;
+  }
+
+  let points = 0;
+
+  if(status === "Approved"){
+    points = Number(document.getElementById("points-"+id).value);
+    if(!Number.isInteger(points) || points < 0 || points > 100){
+      alert("Enter a whole number from 0 to 100.");
+      return;
     }
-    $("reviewTasks").appendChild(div);
-  });
-}
-
-async function review(id,status,points,note){
-  if(status==="approved"&&(!Number.isFinite(points)||points<0||points>100)){
-    message("dashboardMessage","Enter points from 0 to 100.");return;
   }
-  const {error}=await db.from("tasks").update({
-    status,
-    points:status==="approved"?points:0,
-    leader_note:note,
-    reviewed_by:currentUser.id,
-    reviewed_at:new Date().toISOString()
-  }).eq("id",id);
-  if(error){message("dashboardMessage",error.message);return;}
-  message("dashboardMessage","Review saved.");
-  await loadLeader();
+
+  try{
+    await db.collection("tasks").doc(id).update({
+      status: status,
+      points: points,
+      reviewedAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+
+    loadAllTasks();
+  }catch(error){
+    alert("Could not update: " + error.message);
+  }
 }
 
-$("logout").onclick=async()=>{
-  await db.auth.signOut();
-  currentUser=null;currentProfile=null;
-  $("dashboard").classList.add("hidden");
-  $("auth").classList.remove("hidden");
-  message("authMessage","You have signed out.");
-};
+function escapeHTML(value){
+  return String(value).replace(/[&<>"']/g, char => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  })[char]);
+}
 </script>
 </body>
   </html>
