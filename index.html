@@ -74,7 +74,13 @@ let currentUser = null;
 let isLeader = false;
 
 function loginGoogle(){
-  auth.signInWithRedirect(provider);
+  auth.signInWithPopup(provider)
+    .then(result => {
+      console.log("Login successful:", result.user.email);
+    })
+    .catch(error => {
+      alert("Login error: " + error.code + " - " + error.message);
+    });
 }
 
 function logout(){
